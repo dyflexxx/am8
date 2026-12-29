@@ -1,0 +1,28 @@
+name: build-au
+on: [push, workflow_dispatch]
+jobs:
+  au:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release -j 3
+      - name: package and validate
+        run: |
+          P="$(find build -name '*.component' -type d | head -n 1)"
+          codesign --force --deep -s - "$P"
+          mkdir root scripts
+          cp -R "$P" root/
+          printf '#!/bin/sh\nkillall -9 AudioComponentRegistrar 2>/dev/null\nexit 0\n' > scripts/postinstall
+          chmod +x scripts/postinstall
+          pkgbuild --root root --scripts scripts --identifier com.kyvc.am8vocal --version 1.0 --install-location /Library/Audio/Plug-Ins/Components AM8-Vocal.pkg
+          sudo installer -pkg AM8-Vocal.pkg -target /
+          sleep 5
+          auval -v aufx Am8v Kyvc
+          mkdir dmg
+          cp AM8-Vocal.pkg dmg/
+          hdiutil create -volname "AM8 Vocal" -srcfolder dmg -ov -format UDZO AM8-Vocal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AM8-Vocal-Installer
+          path: AM8-Vocal.dmg
